@@ -60,7 +60,7 @@ cd xianyu-auto-reply-fix
 docker compose up -d
 ```
 
-仅在修改了 `Dockerfile` 或依赖文件、需要本地重新构建镜像时，使用 `docker compose up -d --build`。
+修改业务源码、Dockerfile 或依赖文件后，使用 `docker compose up -d --build`。普通路径源码构建需要能够拉取 Harbor 的 Playwright 基础镜像。运行前准备 `global_config.yml`，它将从宿主机只读挂载。
 
 默认访问：
 

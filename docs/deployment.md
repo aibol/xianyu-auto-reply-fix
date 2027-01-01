@@ -48,7 +48,7 @@ chmod +x docker-deploy.sh
 ./docker-deploy.sh
 ```
 
-脚本会自动检查依赖、创建目录、构建镜像并启动服务。
+脚本会自动检查依赖、创建目录、构建镜像并启动服务。Windows 批处理同样可以用 `build`、`start`、`status` 和 `logs` 子命令管理对应的 Compose 服务。原脚本在执行构建时沿用自己的缓存策略。
 
 默认访问地址：
 
@@ -78,7 +78,11 @@ cd xianyu-auto-reply-fix
 docker compose up -d
 ```
 
-仅在修改了 `Dockerfile` 或依赖文件、需要本地重新构建镜像时，使用 `docker compose up -d --build`。
+修改业务源码、Dockerfile 或依赖文件后，用 `docker compose up -d --build` 重建。普通路径从镜像读取应用源码。
+
+普通路径源码构建引用 Harbor 的 `harbor.aibol.com/library/python-playwright:3.11-pw1.64.0-bookworm`，目标平台为 `linux/amd64`。构建机需要能够访问并拉取该标签，私有仓库使用 Docker 已有的拉取权限。原部署脚本直接使用已有 Docker 配置。
+
+运行时从部署目录只读挂载 `global_config.yml`，并持久化 `data/`、`logs/`、`backups/` 和 `static/uploads/`。启动前确认 `global_config.yml` 已存在且是文件。通过 `docker run` 直接运行镜像时，也要只读挂载该配置文件。迁移时保留原挂载目录，额外的浏览器状态及轨迹数据可以按需单独挂载。
 
 访问：`http://localhost:9000`
 
@@ -92,29 +96,28 @@ docker compose -f docker-compose-cn.yml up -d --build
 
 访问：`http://localhost:8000`
 
-### 修复旧镜像内的 Node 版本
+### Aibol Windows 调度脚本
 
-镜像使用官方 Node 24.22.2 Bookworm 运行时，构建时执行与应用启动相同的安全版本校验。默认和国内 Dockerfile 均支持通过 `--build-arg NODE_IMAGE=...` 指定同版本、同架构的兼容镜像源。
+在 Docker Desktop Linux 容器模式下运行：
 
-从含 Node 18 的旧镜像升级时，需要更换镜像中的运行时。普通代码热更新、重启容器或升级宿主机 Node 无法完成这一步。默认 Compose 还挂载了当前目录的源码，因此先同步仓库。
-
-使用源码重新构建：
-
-```bash
-git pull
-docker compose build --pull xianyu-app
-docker compose up -d --no-build --force-recreate xianyu-app
+```powershell
+.\deploy.ps1
 ```
 
-使用已发布的 GHCR 镜像：
+- `dev` 使用构建缓存生成 `xianyu-auto:dev-latest`，仅启动本机开发服务。Web、VNC 和 noVNC 端口绑定 `127.0.0.1`。
+- `master` 构建并发布 `harbor.aibol.com/xianyu/xianyu-auto:master-<Git短提交号>`。发布账号和密码取自仓库根目录 `.env` 的 `HARBOR_USERNAME` 与 `HARBOR_PASSWORD`。
+- dev 可用 `-DevStateDirectory 'D:\Xianyu Dev State'` 指定包含 `global_config.yml` 的运行目录。`deploy.ps1` 调用 Compose 时会读取仓库根目录 `.env` 中的 `ADMIN_PASSWORD`、`JWT_SECRET_KEY` 等应用环境变量（首次建库生效，已有数据库不会被覆盖）。
+
+### 更新 Node 和 Playwright
+
+普通路径通过 `PLAYWRIGHT_BASE_IMAGE` 构建参数选用已发布的基础镜像。该镜像维护 Node、Playwright 和浏览器，应用构建同时校验基础镜像及安装后的 Playwright 版本与 `requirements.txt` 一致。国内路径仍由其 Dockerfile 的 `NODE_IMAGE` 参数选用兼容 Node 镜像。
+
+从旧版本升级时，在相应 Compose 路径重新构建或拉取应用镜像，再重新创建容器。运行数据通过已有挂载目录保留。
 
 ```bash
-git pull
-docker compose pull xianyu-app
+docker compose build xianyu-app
 docker compose up -d --no-build --force-recreate xianyu-app
 ```
-
-国内配置可将命令中的 `docker compose` 换成 `docker compose -f docker-compose-cn.yml`，使用源码构建路径。
 
 ## 方式三：本地运行
 
@@ -149,24 +152,11 @@ python Start.py
 - 浏览器版本更新后，可使用 [eMudhra 专项检测页](https://emudhra.we-have-a-problem.com/#check) 核验。自动化浏览器的新配置可能没有撤销列表，仅更新浏览器二进制仍可能出现红色；应更新撤销组件或在浏览器信任库中明确禁用受影响的 emSign ECC Root CA - G3。
 - Linux Chromium 的本地信任设置使用 NSS Shared DB；M146 起默认路径为 `~/.local/share/pki/nssdb`，已有 `~/.pki/nssdb` 时沿用旧路径。证书管理操作参见 [Chromium 官方说明](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/cert_management.md)。本机已按指纹核对并添加 G3 根的不信任记录。
 
-## 多架构支持
+## 架构与 CI
 
-支持的架构：
+本地源码运行按 Python、Node 和浏览器的可用架构部署。普通 Compose 构建和 Aibol 调度脚本使用 `linux/amd64`。已有多架构脚本使用独立的国内 Dockerfile 路径。
 
-- `linux/amd64` - Intel / AMD 处理器
-- `linux/arm64` - ARM64 处理器
-
-构建方式：
-
-- 提供 `build-multi-arch.sh` 多架构构建脚本
-- 支持使用 Docker Buildx 构建 amd64 / arm64 镜像
-- Docker 部署和本地运行可在对应架构环境中使用
-
-说明：
-
-- 仓库通过 GitHub Actions 在 `main` 更新、手动触发或发布 Release 时构建多架构镜像。
-- 官方 GHCR 镜像地址为 `ghcr.io/gudong2003/xianyu-auto-reply-fix`；具体可用标签以 [Packages](https://github.com/GuDong2003/xianyu-auto-reply-fix/pkgs/container/xianyu-auto-reply-fix) 和 [Releases](https://github.com/GuDong2003/xianyu-auto-reply-fix/releases) 为准。
-- Docker Hub 仅在维护者配置了对应发布凭据时同步，不能作为必然可用的发布渠道。
+GitHub Actions 仍引用普通 Dockerfile，工作流在 `main` 更新、手动触发或发布 Release 时构建镜像。启用此工作流的运行器需要能够拉取 Harbor 基础镜像。现有 `linux/arm64` 发布任务还需要兼容的基础镜像平台。官方 GHCR 发布入口可在对应仓库查看。Docker Hub 在维护者成功登录时同步发布。 [GitHub Packages](https://github.com/GuDong2003/xianyu-auto-reply-fix/pkgs/container/xianyu-auto-reply-fix)
 
 ## 访问地址
 

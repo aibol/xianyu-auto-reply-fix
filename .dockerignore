@@ -78,7 +78,7 @@ docs/
 docker-compose.override.yml
 
 # 配置文件（运行时挂载）
-# global_config.yml
+global_config.yml
 
 # 环境变量文件
 .env
@@ -88,7 +88,6 @@ docker-compose.override.yml
 *.dev.yml
 *.test.yml
 config.*.yml
-!global_config.yml
 
 # 前端相关
 node_modules/
@@ -105,11 +104,7 @@ logs/
 realtime.log
 
 # 上传文件
-static/uploads/*
-!static/uploads/.gitkeep
-!static/uploads/images/
-static/uploads/images/*
-!static/uploads/images/.gitkeep
+static/uploads/
 
 # Excel和数据文件
 *.xlsx
@@ -228,13 +223,32 @@ xianyu_data_backup_*.db
 *.db-shm
 realtime.log
 
-# 用户上传的文件（运行时挂载）
-static/uploads/*
-!static/uploads/.gitkeep
+# 本地浏览器状态、运行数据和测试缓存
+browser_data/
+qr_screenshots/
+trajectory_history/
+update_backup/
+.agent-cache/
+.pytest_cache/
 
-# 轨迹历史数据
-trajectory_history/*.json
-trajectory_history/*.trajectory
+# 子目录中的环境文件、私钥和数据库
+**/.env
+**/.env.*
+**/secrets/
+**/credentials/
+**/keys/
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/id_rsa
+**/id_ed25519
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
 
 # Python编译缓存（补充）
 __pycache__/

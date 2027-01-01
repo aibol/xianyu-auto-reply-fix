@@ -20,11 +20,23 @@ class ContainerSmokeTests(unittest.TestCase):
         self.enterContext(mock.patch('builtins.print'))
 
     def test_success_uses_default_entrypoint_and_removes_only_its_temporary_container(self):
+        def check_config(*args, **kwargs):
+            if '--mount' in args:
+                mount = args[args.index('--mount') + 1]
+                prefix = 'type=bind,source='
+                suffix = ',target=/app/global_config.yml,readonly'
+                self.assertTrue(mount.startswith(prefix) and mount.endswith(suffix))
+                source = Path(mount[len(prefix):-len(suffix)])
+                self.assertEqual(source.read_text(encoding='utf-8'), '{}\n')
+            return subprocess.CompletedProcess([], 0, stdout='true\n', stderr='')
+
+        self.docker.side_effect = check_config
         with mock.patch.object(container_smoke, 'wait_for_health') as health:
             container_smoke.smoke('synthetic-image')
         runtime, startup, cleanup = self.docker.call_args_list
         self.assertIn('--entrypoint', runtime.args)
         self.assertNotIn('--entrypoint', startup.args)
+        self.assertEqual(startup.args.count('--mount'), 1)
         self.assertNotIn('--volume', startup.args)
         self.assertEqual(startup.args[startup.args.index('--network') + 1], 'none')
         name = startup.args[startup.args.index('--name') + 1]

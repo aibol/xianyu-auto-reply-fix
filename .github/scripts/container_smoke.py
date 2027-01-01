@@ -3,8 +3,10 @@
 import argparse
 import base64
 import os
+from pathlib import Path
 import secrets
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -78,18 +80,22 @@ def smoke(image, timeout=120):
         'JWT_SECRET_KEY': secrets.token_urlsafe(48),
         'SECRET_ENCRYPTION_KEY': base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
     })
-    try:
-        run_docker(
-            'run', '--detach', '--name', name, '--network', 'none',
-            '--env', 'ADMIN_PASSWORD', '--env', 'JWT_SECRET_KEY', '--env', 'SECRET_ENCRYPTION_KEY',
-            '--env', 'API_PORT=8090', '--env', 'USE_XVFB=false', '--env', 'ENABLE_HEADFUL=false',
-            '--env', 'ENABLE_VNC=false', '--env', 'SQL_LOG_ENABLED=false', '--env', 'LOG_LEVEL=ERROR',
-            image, env=environment,
-        )
-        wait_for_health(name, timeout)
-        print('Default container entrypoint and /health passed', flush=True)
-    finally:
-        run_docker('rm', '--force', name, check=False)
+    with tempfile.TemporaryDirectory(prefix='xianyu-smoke-') as directory:
+        config = Path(directory) / 'global_config.yml'
+        config.write_text('{}\n', encoding='utf-8')
+        try:
+            run_docker(
+                'run', '--detach', '--name', name, '--network', 'none',
+                '--mount', f'type=bind,source={config},target=/app/global_config.yml,readonly',
+                '--env', 'ADMIN_PASSWORD', '--env', 'JWT_SECRET_KEY', '--env', 'SECRET_ENCRYPTION_KEY',
+                '--env', 'API_PORT=8090', '--env', 'USE_XVFB=false', '--env', 'ENABLE_HEADFUL=false',
+                '--env', 'ENABLE_VNC=false', '--env', 'SQL_LOG_ENABLED=false', '--env', 'LOG_LEVEL=ERROR',
+                image, env=environment,
+            )
+            wait_for_health(name, timeout)
+            print('Default container entrypoint and /health passed', flush=True)
+        finally:
+            run_docker('rm', '--force', name, check=False)
 
 
 def main():
